@@ -429,7 +429,8 @@
           const img=new Image();img.alt='';img.decoding='async';img.src=photos[i].src;
           book.append(img);applyShelfFade(book,shelfAge(i,photos.length));
           book.style.setProperty('--part',j/Math.max(1,count-1));
-          book.style.zIndex=j+1;b.append(book);b.books.push(book);
+          book.style.zIndex=count-j;
+          b.append(book);b.books.push(book);
         }
         const label=document.createElement('span'),name=document.createElement('span'),dates=document.createElement('small');
         label.className='pile-label';
