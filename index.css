@@ -1,0 +1,394 @@
+/* 1. Fonts, colors and page margins */
+
+@font-face {
+  font-family: "DM Sans";
+  src: url("./asset/DMSans-VariableFont_opsz,wght.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  --body-font: "DM Sans", sans-serif;
+  --margin-x: 2vw;
+
+  margin: 0;
+  overflow: hidden;
+  background: white;
+  color: #20251f;
+  font: 400 16px var(--body-font);
+}
+
+
+
+button {
+  font: inherit;
+}
+
+/* 2. Bottom actions */
+
+footer {
+  position: absolute;
+  left: var(--margin-x);
+  right: var(--margin-x);
+  bottom: 3vh;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+footer, figcaption {
+  font-size: 14px;
+}
+
+/* 3. Hover preview and photo caption */
+
+figure {
+  position: absolute;
+  top: 11vh;
+  left: var(--margin-x);
+  margin: 0;
+  z-index: 80;
+  pointer-events: none;
+}
+
+figure img {
+  display: block;
+  width: 18vw;
+  height: auto;
+}
+
+figcaption {
+  margin-top: 7px;
+  color: black;
+}
+
+/* Detail view. The credit follows the top edge, the note the midpoint. */
+#shelf-caption {
+  --gap: clamp(14px, 2vw, 36px);
+  --column: min(18vw, 240px);
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  outline: none;
+  color: black;
+  font: 500 clamp(13px, 1.05vw, 17px)/1.25 var(--body-font);
+  overflow-wrap: anywhere;
+}
+
+#shelf-caption strong {
+  display: block;
+  font-weight: inherit;
+}
+
+.photo-credit, .photo-note {
+  position: absolute;
+  width: var(--column);
+  text-align: left;
+}
+
+.photo-credit {
+  top: var(--photo-top);
+  right: calc(100% - var(--photo-left) + var(--gap));
+}
+
+.photo-note {
+  left: calc(var(--photo-right) + var(--gap));
+  top: 50%;
+  transform: translateY(-50%);
+  max-height: 68vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+
+.photo-note p {
+  margin: 1em 0 0;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 760px) {
+  #shelf-caption {
+    inset: calc(var(--photo-bottom) + 12px) 5vw 11vh;
+    overflow: auto;
+    overscroll-behavior: contain;
+    pointer-events: auto;
+  }
+  .photo-credit, .photo-note {
+    position: static;
+    width: auto;
+    transform: none;
+    max-height: none;
+    overflow: visible;
+  }
+  .photo-note { margin-top: 1em; }
+  .photo-note p { margin-top: .4em; }
+}
+
+/* 4. Shelf position and zoom */
+
+#shelf {
+  position: absolute;
+  inset: 0;
+  perspective: 3600px;
+  perspective-origin: 50% 58%;
+  pointer-events: none;
+  touch-action: none;
+}
+
+#row {
+  --camera: 25deg;
+  --distance: 80px;
+  --zoom: 1;
+  --position: 0px;
+
+  position: absolute;
+  left: 46%;
+  top: 58%;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+  transition: transform 1.8s cubic-bezier(.58, .015, .22, 1);
+}
+
+#row.close-view {
+  --zoom: 3.5;
+}
+
+#row.browsing, #row.adjusting {
+  transition: none;
+}
+
+/* 5. Individual photos */
+
+.slot {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: clamp(85px, 13vw, 170px);
+  aspect-ratio: 1.28;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+  touch-action: manipulation;
+  cursor: zoom-in;
+  transform-style: preserve-3d;
+  transform: translate(-50%, -50%) translateZ(var(--depth));
+}
+
+#row.close-view .slot {
+  cursor: pointer;
+}
+
+body.reading-photo #row.close-view .slot {
+  cursor: zoom-out;
+}
+
+.slot:focus-visible {
+  outline: 2px solid navy;
+}
+
+.book, .book img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.book {
+  transform: translateX(var(--pull, 0px));
+  transition: transform .16s cubic-bezier(.2, .8, .2, 1);
+}
+
+.book img {
+  object-fit: cover;
+}
+
+/* 6. Mobile and reduced motion */
+
+@media (max-width: 640px) {
+  #row.close-view {
+    --zoom: 2.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #row, .book {
+    transition: none;
+  }
+}
+
+/* Only temporary year shelves have labels. */
+#row:not(.close-view) .slot[data-year]::after {
+  content: attr(data-year);
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  color: black;
+  font: 400 16px var(--body-font);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-group(*) {
+    animation-duration: 650ms;
+    animation-timing-function: cubic-bezier(.33,0,.2,1);
+  }
+  ::view-transition-old(*) { animation-duration: 240ms; }
+  ::view-transition-new(*) { animation-duration: 380ms; }
+}
+
+/* Footer controls */
+@media(prefers-reduced-motion:no-preference){#shelf{transition:perspective 1.8s cubic-bezier(.58,.015,.22,1)}}
+#archive-actions {
+  border: 0;
+  padding: 0;
+  z-index: 101;
+  pointer-events: none;
+}
+
+#archive-actions button {
+  font-family: var(--body-font);
+  font-size: 20px;
+  font-weight: 400;
+  color: #666666;
+  background: transparent;
+  border: 0;
+  padding: 6px 0;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color 0.2s ease;
+}
+
+#archive-actions button[aria-pressed=true] {
+  color: #153eff;
+}
+
+#archive-actions button:hover {
+  color: #000000;
+  text-decoration: none;
+}
+
+/* Add Photo and Filter — shared card dimensions */
+.archive-panel {
+  --card-width: clamp(560px, 36.57vw, 709px);
+  --column-gap: 32px;
+  --field-gap: 9px;
+  --input-height: 25px;
+  position: fixed;
+  inset: auto auto calc(3vh + 40px) var(--margin-x);
+  margin: 0;
+  width: min(var(--card-width), 96vw);
+  max-width: 96vw;
+  max-height: 84vh;
+  max-height: calc(97dvh - 60px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px 12px;
+  border: 1px solid black;
+  border-radius: 0;
+  background: white;
+  color: black;
+  box-shadow: none;
+  font: 400 14px/1.25 var(--body-font);
+}
+.archive-panel.filters {
+  left: auto;
+  right: var(--margin-x);
+}
+.archive-panel::backdrop { background: transparent; }
+.archive-panel h2 {
+  margin: 0 0 15px;
+  font: 500 20px/1.15 var(--body-font);
+}
+.card-grid, .archive-panel .actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--column-gap);
+}
+.archive-panel .fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--field-gap);
+  min-width: 0;
+}
+.archive-panel label { font-weight: 500; }
+.archive-panel :is(input, select, textarea, .file-box) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: var(--input-height);
+  margin: 8px 0 0;
+  padding: 1px 5px;
+  border: 1px solid black;
+  border-radius: 0;
+  background: transparent;
+  color: black;
+  font: 400 13px/1.3 var(--body-font);
+}
+.archive-panel textarea { height: var(--input-height); resize: vertical; }
+.archive-panel input::placeholder { color: #777; opacity: 1; }
+.archive-panel .file-box { position: relative; overflow: hidden; }
+.file-name { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.archive-panel .file-box input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.file-box input::file-selector-button { cursor: pointer; }
+.archive-panel :focus-visible, .file-box:focus-within {
+  outline: 2px solid #164bdf;
+  outline-offset: 2px;
+}
+.archive-panel .actions { margin-top: auto; gap: 12px; }
+.archive-panel button {
+  min-height: 30px;
+  padding: 5px;
+  border: 1px solid black;
+  border-radius: 0;
+  color: black;
+  background: white;
+  font: 500 14px var(--body-font);
+  cursor: pointer;
+}
+.archive-panel button[type=submit] { background: black; color: white; }
+.archive-panel button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.archive-panel button:disabled { opacity: .45; cursor: default; }
+.archive-panel .status { margin: 7px 0 0; color: #555; font-size: 12px; }
+.filter-status { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.archive-panel [data-reset] {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.archive-panel [role=alert] { color: #a52d20; margin: 8px 0 0; }
+.archive-panel [role=alert]:empty { display: none; }
+
+@media (max-width: 540px) {
+  .archive-panel { --input-height: 36px; --column-gap: 12px; }
+  .card-grid { grid-template-columns: 1fr; }
+  .archive-panel :is(input, select, textarea, .file-box) { font-size: 16px; }
+  .archive-panel .actions button { min-height: 42px; }
+}
+
+.archive-panel .file-box {
+  display: flex;
+  align-items: center;
+}
+
+.file-name {
+  width: 100%;
+  font: inherit;
+  color: #777;
+  text-align: left;
+}
