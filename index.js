@@ -924,6 +924,18 @@ for (const [key, list] of groups) {
       else openPhoto(i);
     };
   }
+  // Keep the lettering in the same 3D scene as the front photograph.
+  const first=lane.cards[0];
+  const label=document.createElement('span');
+  label.className='floor-place';
+  label.setAttribute('aria-hidden','true');
+  label.textContent=list.every(p=>p.shelf===list[0].shelf)
+    ? (shelfNames[list[0].shelf]||list[0].place)
+    : 'Multiple locations';
+  label.style.setProperty('--front-depth',first.z+'vw');
+  lane.floorLabel=label;
+  row.append(label);
+
 }
 
 }
@@ -935,12 +947,17 @@ buildShelves();
 const landingStage=document.getElementById('shelf');
 const view=CAMERA_DEFAULTS;
 let homeFrame=null;
-function drawCamera(){
+let landingZoom=1;
+function drawCamera(left=row.offsetLeft,top=row.offsetTop){
  if(!homeFrame||activeShelf)return;
  const {dx,dy,k}=homeFrame;
- landingStage.style.perspective=view.perspective+'px';
+ landingStage.style.perspective=(view.perspective*landingZoom)+'px';
  const angles='rotateZ('+view.roll+'deg) rotateX('+view.tilt+'deg) rotateY('+view.turn+'deg)';
- frameShelf(dx+innerWidth*view.x/100,dy+innerHeight*view.y/100,k*view.zoom,0,0,angles);
+ // Scale depth and perspective together to keep the original projection.
+ const x=dx+innerWidth*view.x/100, y=dy+innerHeight*view.y/100;
+ frameShelf(x*landingZoom+(landingZoom-1)*(left-innerWidth*.5),
+   y*landingZoom+(landingZoom-1)*(top-innerHeight*.58),
+   k*view.zoom*landingZoom,0,0,angles);
 }
 function frameShelf(dx,dy,scale,x,z,angles='rotateZ(0deg) rotateX(-34deg) rotateY(calc(-1 * var(--camera)))'){
   const camera='scale3d(var(--zoom),var(--zoom),var(--zoom)) '+angles+' translateZ(var(--position))';
@@ -949,9 +966,13 @@ function frameShelf(dx,dy,scale,x,z,angles='rotateZ(0deg) rotateX(-34deg) rotate
 function layout(){
   if(!buttons.length)return;
  const w=buttons[0].offsetWidth;
+ const floorY=buttons[0].offsetHeight/2;
   for(const lane of shelves){
     lane.x=lane.column*w*1.62;
     lane.y=0;
+    lane.floorLabel.style.left=(lane.x-w/2)+'px';
+    lane.floorLabel.style.top=(lane.y+floorY)+'px';
+    lane.floorLabel.style.width=(w*1.32)+'px';
 
     for(const {b,n} of lane.cards){
       b.style.left=(lane.x+n*w*.08)+'px';
@@ -1064,12 +1085,102 @@ function zoomIn(lane){
   let frame = 0;
   let previous = 0;
 
+  // Desktop landing pinch. Values are relative to the initial view.
+  const PINCH_MIN = 0.75;
+  const PINCH_MAX = 2.2;
+  const PINCH_SPEED = 1;
+  const ZOOM_FEEL = 17;     // Lower = slower, longer glide
+  const PAN_FEEL = 13;      // Follow speed while enlarged
+  const SPRING_DAMPING = .86; // Closer to 1 = less rebound
+  const TILT = .85;         // Maximum extra tilt in degrees
+  const reduced=matchMedia('(prefers-reduced-motion:reduce)');
+  let goal=landingZoom,vz=0,vx=0,vy=0,leanX=0,leanY=0;
+  let pinching=false,originX=0,originY=0;
+  // Exact damped spring step so 60 Hz and 120 Hz settle at the same rate.
+  function spring(value,speed,target,rate,seconds){
+    const d=Math.min(.999,Math.max(.5,SPRING_DAMPING))*rate;
+    const w=Math.sqrt(rate*rate-d*d);
+    const a=value-target,b=(speed+d*a)/w;
+    const c=Math.cos(w*seconds),s=Math.sin(w*seconds),decay=Math.exp(-d*seconds);
+    const delta=(a*c+b*s)*decay;
+    return [target+delta,(b*c-a*s)*w*decay-d*delta];
+  }
+  function stopMotion(){
+    cancelAnimationFrame(frame);frame=0;
+    goal=landingZoom;targetX=currentX;targetY=currentY;
+    vx=vy=vz=leanX=leanY=0;pinching=false;
+    stage.style.removeProperty('transition');
+    strip.classList.remove('panning');
+  }
+  const desktopWidth=matchMedia('(min-width:761px)');
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const extra=()=>Math.max(0,goal-1)*.55;
+  const limitXForZoom=()=>innerWidth*(PAN_X+Math.max(0,shelves.length-4)*.13+extra());
+  const limitYForZoom=()=>innerHeight*(PAN_Y+extra());
+  let safariScale=null,lastGesture=-Infinity;
+  function canPinch(){
+    return desktopWidth.matches && phase==='overview' && !activeShelf &&
+      !document.querySelector('dialog[open]') && !!homeFrame;
+  }
+  function pinch(factor,e){
+    if(!Number.isFinite(factor)||factor<=0)return;
+    const old=goal;
+    goal=clamp(old*factor,PINCH_MIN,PINCH_MAX);
+    if(old===goal)return;
+    const ratio=goal/old;
+    const x=(e.clientX??innerWidth*.5)-innerWidth*.5;
+    const y=(e.clientY??innerHeight*.58)-innerHeight*.58;
+    targetX=clamp(x+(targetX-x)*ratio,-limitXForZoom(),limitXForZoom());
+    targetY=clamp(y+(targetY-y)*ratio,-limitYForZoom(),limitYForZoom());
+    if(!pinching){
+      originX=strip.offsetLeft;originY=strip.offsetTop;pinching=true;
+    }
+    strip.classList.add('panning');
+    if(!frame){previous=performance.now();frame=requestAnimationFrame(animate)}
+  }
+  window.addEventListener('resize',()=>{
+    if(pinching){originX=strip.offsetLeft;originY=strip.offsetTop}
+  });
+  window.addEventListener('wheel',e=>{
+    if(!e.ctrlKey||!canPinch())return;
+    e.preventDefault();
+    if(safariScale!==null||performance.now()-lastGesture<100)return;
+    const unit=e.deltaMode===1?16:e.deltaMode===2?innerHeight:1;
+    pinch(Math.exp(-e.deltaY*unit*.01*PINCH_SPEED),e);
+  },{passive:false});
+  // Safari exposes cumulative scale through GestureEvent.
+  window.addEventListener('gesturestart',e=>{
+    safariScale=null;
+    if(!canPinch())return;
+    e.preventDefault();safariScale=e.scale||1;
+  },{passive:false});
+  window.addEventListener('gesturechange',e=>{
+    if(safariScale===null||!canPinch()||!(e.scale>0))return;
+    e.preventDefault();
+    pinch(Math.pow(e.scale/safariScale,PINCH_SPEED),e);
+    safariScale=e.scale;
+  },{passive:false});
+  window.addEventListener('gestureend',e=>{
+    if(safariScale===null)return;
+    e.preventDefault();safariScale=null;lastGesture=performance.now();
+  },{passive:false});
+  window.addEventListener('blur',()=>{safariScale=null});
+  desktopWidth.addEventListener('change',()=>{
+    safariScale=null;
+    stopMotion();
+    if(landingZoom===1)return;
+    landingZoom=1;currentX=targetX=currentY=targetY=0;
+    strip.style.translate='0px 0px';strip.style.rotate='0deg';
+    if(phase==='overview')drawCamera();
+  });
+
   let savedPan=null;
   window.addEventListener('reset-shelf-pan',()=>{
-    cancelAnimationFrame(frame);
+    stopMotion();
     const filtered=filterCount(filters)>0;
-    if(filtered&&!savedPan)savedPan={x:currentX,y:currentY,rotate:strip.style.rotate};
+    if(filtered&&!savedPan)savedPan={x:currentX,y:currentY,rotate:strip.style.rotate,zoom:landingZoom};
     const restore=!filtered?savedPan:null;
+    goal=landingZoom=restore?.zoom||1;
     if(!filtered)savedPan=null;
     frame=0;
     targetX=currentX=restore?.x||0;
@@ -1103,48 +1214,46 @@ function zoomIn(lane){
   document.head.append(style);
 
   function animate(now) {
-    if (phase !== 'overview') {
-      strip.classList.remove('panning');
-      frame = 0;
-      return;
+    if(phase!=='overview'){stopMotion();return}
+    const dt=clamp(now-previous,1,64)/1000;
+    previous=now;
+    const depth=clamp((landingZoom-1)/.6,0,1);
+    const smooth=pinching||landingZoom!==1;
+    if(smooth&&!reduced.matches){
+      const rate=pinching?ZOOM_FEEL:PAN_FEEL;
+      [currentX,vx]=spring(currentX,vx,targetX,rate,dt);
+      [currentY,vy]=spring(currentY,vy,targetY,rate,dt);
+      [landingZoom,vz]=spring(landingZoom,vz,goal,ZOOM_FEEL,dt);
+      const bounded=clamp(landingZoom,PINCH_MIN,PINCH_MAX);
+      if(bounded!==landingZoom){landingZoom=bounded;vz=0}
+      const follow=1-Math.exp(-11*dt);
+      leanX+=(TILT*depth*Math.tanh(-vy/550)-leanX)*follow;
+      leanY+=(TILT*depth*Math.tanh(vx/550)-leanY)*follow;
+    }else{
+      const ease=smooth?1:1-Math.pow(1-DAMPING,dt*60);
+      currentX+=(targetX-currentX)*ease;
+      currentY+=(targetY-currentY)*ease;
+      landingZoom=goal;
+      vx=vy=vz=leanX=leanY=0;
     }
-
-    const dt = Math.min(64, now - previous);
-    previous = now;
-
-    const ease = 1 - Math.pow(
-      1 - DAMPING,
-      dt / 16.67
-    );
-
-    currentX += (targetX - currentX) * ease;
-    currentY += (targetY - currentY) * ease;
-
-    const angleX =
-      -(currentY / innerHeight) * CAMERA_ANGLE;
-
-    const angleY =
-      (currentX / innerWidth) * CAMERA_ANGLE;
-
-    const angle = Math.hypot(angleX, angleY);
-
-    strip.style.translate =
-      `${currentX}px ${currentY}px`;
-
-    strip.style.rotate = angle > 0
-      ? `${angleX} ${angleY} 0 ${angle}deg`
-      : '0deg';
-
-    const distance = Math.hypot(
-      targetX - currentX,
-      targetY - currentY
-    );
-
-    if (distance > 0.1) {
-      frame = requestAnimationFrame(animate);
-    } else {
-      strip.classList.remove('panning');
-      frame = 0;
+    const moving=Math.hypot(targetX-currentX,targetY-currentY)>.1 ||
+      Math.abs(goal-landingZoom)>.0001 || Math.hypot(vx,vy)>2 ||
+      Math.abs(vz)>.002 || Math.hypot(leanX,leanY)>.005;
+    if(!moving){currentX=targetX;currentY=targetY;landingZoom=goal;leanX=leanY=0}
+    const ax=-currentY/innerHeight*CAMERA_ANGLE+leanX;
+    const ay=currentX/innerWidth*CAMERA_ANGLE+leanY;
+    const angle=Math.hypot(ax,ay);
+    strip.style.translate=currentX+'px '+currentY+'px';
+    strip.style.rotate=angle?ax+' '+ay+' 0 '+angle+'deg':'0deg';
+    if(pinching){
+      stage.style.transition='none';
+      drawCamera(originX,originY);
+    }
+    // Release CSS transitions after the final pose has been painted.
+    if(moving)frame=requestAnimationFrame(animate);
+    else{
+      if(pinching)strip.getBoundingClientRect();
+      stopMotion();
     }
   }
 
@@ -1163,8 +1272,8 @@ function zoomIn(lane){
     targetY -= e.deltaY * unit * PAN_SPEED;
 
     // Camera movement limits
-    const limitX = innerWidth * (PAN_X + Math.max(0,shelves.length-4)*0.13);
-    const limitY = innerHeight * PAN_Y;
+    const limitX = limitXForZoom();
+    const limitY = limitYForZoom();
 
     targetX = Math.max(
       -limitX,
@@ -1185,9 +1294,7 @@ function zoomIn(lane){
 
   }, { passive: false });
 
-  stage.addEventListener('click', () => {
-    strip.classList.remove('panning');
-  }, true);
+  stage.addEventListener('click',stopMotion,true);
 
 })();
 // Load contributions before allowing the first selection.
@@ -1200,3 +1307,60 @@ storePhotos().then(items=>{
 }).finally(()=>{
  row.inert=false;addPhoto.disabled=filterPhotos.disabled=false;
 });
+
+
+// Desktop landing — place names printed on the floor.
+(() => {
+  const rule=document.createElement('style');
+  rule.textContent=`
+    #row > .floor-place {
+      --floor-gap: 14px;
+      --floor-size: clamp(12px, 1.16vw, 16.8px);
+      position:absolute;
+      display:none;
+      pointer-events:none;
+      user-select:none;
+      margin:0;
+      padding:0;
+      background:transparent;
+      color: #278cff;
+      font:500 var(--floor-size)/1.12 var(--body-font,"DM Sans",sans-serif);
+      text-align:left;
+      text-wrap:balance;
+      overflow-wrap:anywhere;
+      transform-origin:0 0;
+      transform:translateZ(calc(var(--front-depth) + var(--floor-gap))) rotateX(90deg);
+      opacity:0;
+      transition:opacity .24s ease;
+    }
+    @media (min-width:761px) and (any-hover:hover) and (any-pointer:fine) {
+      #row:not(.close-view) > .floor-place { display:block; }
+      #row:not(.close-view) > .floor-place.is-visible { opacity:1; }
+    }
+    @media (prefers-reduced-motion:reduce) {
+      #row > .floor-place { transition:none; }
+    }
+  `;
+  document.head.append(rule);
+  let shown=null;
+  function show(label){
+    if(label===shown)return;
+    shown?.classList.remove('is-visible');
+    shown=label;
+    shown?.classList.add('is-visible');
+  }
+  function follow(target){
+    const card=target?.closest?.('.slot');
+    if(!card||phase!=='overview'||document.querySelector('dialog[open]')){
+      show(null);return;
+    }
+    show(shelves.find(lane=>lane.cards.some(c=>c.b===card))?.floorLabel||null);
+  }
+  const clear=()=>show(null);
+  row.addEventListener('pointerover',e=>{if(e.pointerType!=='touch')follow(e.target)});
+  row.addEventListener('pointerout',e=>follow(e.relatedTarget));
+  row.addEventListener('click',clear,true);
+  window.addEventListener('blur',clear);
+  window.addEventListener('reset-shelf-pan',clear);
+  document.addEventListener('visibilitychange',clear);
+})();
